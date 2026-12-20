@@ -4,19 +4,21 @@ Application Android pour envoyer des SMS préenregistrés d'un simple appui.
 
 ## Fonctionnalités
 
-- **Boutons d'envoi personnalisables** : nom, numéro (saisi ou choisi dans les contacts), message et couleur.
-- **Activation / désactivation** de chaque bouton (interrupteur sur la carte).
+- **Boutons d'envoi épurés** : chaque bouton n'affiche que son nom et une pastille
+  d'envoi (qui indique aussi l'envoi en cours, le succès ou l'échec).
+- **Bouton général d'édition** (crayon en haut de l'écran) : il active le mode
+  édition, où l'on peut **ajouter** un bouton (« Ajouter un bouton ») ou
+  **modifier / supprimer** un bouton existant en le touchant. « Terminé » revient
+  au mode envoi.
+- Chaque bouton est paramétré avec un nom, un numéro (saisi ou choisi dans les
+  contacts), un message et une couleur.
 - **Confirmation avant envoi** pour éviter les envois accidentels.
-- **Suivi d'envoi** : « Envoi… », « Envoyé HH:mm » ou « Échec » affiché sur la carte.
 - **Zone « Réponses »** : les SMS reçus des numéros enregistrés s'affichent dans
-  l'application ; la dernière réponse apparaît aussi sur la carte du bouton.
+  l'application.
 - **Notification** lorsqu'une réponse arrive alors que l'application est fermée
   ou en arrière-plan (un appui l'ouvre).
 - Compteur de caractères et de SMS (tient compte des accents et emojis).
 - Interface Material 3, couleurs dynamiques (Android 12+), thème clair / sombre.
-
-Appui court sur un bouton actif : envoi (après confirmation).
-Icône crayon ou appui long : modification / suppression.
 
 Seuls les SMS provenant des numéros enregistrés dans un bouton sont lus par
 l'application ; les autres sont ignorés.
@@ -56,15 +58,15 @@ sinon : Paramètres Android → Applications → SmsCom → Autorisations.
 ### 4. Scénario de test conseillé
 
 1. **Test sans destinataire extérieur** : créer un bouton avec **votre propre
-   numéro** et un message « Test ». Envoyer → la carte passe à « Envoyé »,
+   numéro** et un message « Test ». Envoyer → la pastille devient verte (✓),
    puis le SMS reçu apparaît dans la zone **Réponses** (vous êtes à la fois
    l'expéditeur et le destinataire).
 2. **Test de la notification** : renvoyer ce bouton, puis quitter tout de suite
    l'application (touche Accueil) → une notification « Test » doit apparaître
    ; la toucher ouvre l'application.
 3. **Test réel** : créer un bouton vers un proche et lui demander de répondre.
-4. **Bouton désactivé** : couper l'interrupteur d'une carte → l'appui
-   n'envoie rien et affiche un message.
+4. **Mode édition** : toucher le crayon en haut, ajouter un bouton, en modifier
+   un autre puis toucher « Terminé ».
 5. **Message long** : un message de plus de 160 caractères (ou 70 avec
    emojis) est envoyé en plusieurs SMS ; le compteur l'indique.
 

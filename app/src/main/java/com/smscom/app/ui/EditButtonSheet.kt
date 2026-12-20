@@ -36,7 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,7 +73,6 @@ fun EditButtonSheet(
     var phone by remember { mutableStateOf(initial?.phone ?: "") }
     var message by remember { mutableStateOf(initial?.message ?: "") }
     var colorIndex by remember { mutableIntStateOf(initial?.colorIndex ?: 0) }
-    var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
     var triedSave by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -169,18 +167,6 @@ fun EditButtonSheet(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text("Bouton actif", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Un bouton désactivé ne peut pas envoyer de SMS",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = enabled, onCheckedChange = { enabled = it })
-            }
-
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 if (initial != null) {
@@ -204,7 +190,6 @@ fun EditButtonSheet(
                                 phone = phone.trim(),
                                 message = message.trim(),
                                 colorIndex = colorIndex,
-                                enabled = enabled,
                             )
                         )
                     }

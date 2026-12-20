@@ -65,11 +65,6 @@ object SmsRepository {
         saveButtons()
     }
 
-    fun setEnabled(id: String, enabled: Boolean) {
-        _buttons.update { list -> list.map { if (it.id == id) it.copy(enabled = enabled) else it } }
-        saveButtons()
-    }
-
     fun buttonForPhone(phone: String): SmsButton? =
         _buttons.value.firstOrNull { samePhone(it.phone, phone) }
 
@@ -135,7 +130,7 @@ object SmsRepository {
         _buttons.value.forEach { b ->
             arr.put(JSONObject().apply {
                 put("id", b.id); put("name", b.name); put("phone", b.phone)
-                put("message", b.message); put("color", b.colorIndex); put("enabled", b.enabled)
+                put("message", b.message); put("color", b.colorIndex)
             })
         }
         prefs.edit().putString(KEY_BUTTONS, arr.toString()).apply()
@@ -151,7 +146,6 @@ object SmsRepository {
                 phone = o.getString("phone"),
                 message = o.getString("message"),
                 colorIndex = o.optInt("color", 0),
-                enabled = o.optBoolean("enabled", true),
             )
         }
     }.getOrDefault(emptyList())
