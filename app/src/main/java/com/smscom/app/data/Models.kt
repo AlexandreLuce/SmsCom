@@ -9,7 +9,6 @@ data class SmsButton(
     val phone: String,
     val message: String,
     val colorIndex: Int = 0,
-    val enabled: Boolean = true,
 )
 
 /** Une réponse (SMS reçu) d'un destinataire enregistré dans un bouton. */

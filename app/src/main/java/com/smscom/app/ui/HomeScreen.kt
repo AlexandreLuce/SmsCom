@@ -6,18 +6,19 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,16 +29,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -46,6 +49,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -57,7 +62,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -71,7 +75,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,12 +92,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smscom.app.data.SendState
 import com.smscom.app.data.SendStatus
 import com.smscom.app.data.SmsButton
+import com.smscom.app.data.ConfigFile
 import com.smscom.app.data.Reply
 import com.smscom.app.data.SmsRepository
 import com.smscom.app.data.samePhone
 import com.smscom.app.sms.SmsSender
 import com.smscom.app.ui.theme.buttonColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -120,10 +127,6 @@ fun HomeScreen() {
     val lastSeen by SmsRepository.lastSeen.collectAsStateWithLifecycle()
 
     val newCount = replies.count { it.timestamp > lastSeen }
-    // Dernière réponse de chaque bouton, calculée une seule fois par changement de données.
-    val lastReplyByButton = remember(buttons, replies) {
-        buttons.associate { b -> b.id to replies.firstOrNull { samePhone(it.phone, b.phone) } }
-    }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -131,6 +134,9 @@ fun HomeScreen() {
     var editing by remember { mutableStateOf<SmsButton?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var confirmSend by remember { mutableStateOf<SmsButton?>(null) }
+    // Mode édition : un appui sur un bouton ouvre sa modification au lieu de l'envoyer.
+    var editMode by remember { mutableStateOf(false) }
+    LaunchedEffect(buttons.isEmpty()) { if (buttons.isEmpty()) editMode = false }
 
     // Le bandeau d'alerte ne concerne que les autorisations SMS (indispensables).
     fun smsPermissionsOk() = context.granted(Manifest.permission.SEND_SMS) &&
@@ -146,6 +152,40 @@ fun HomeScreen() {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionsOk = smsPermissionsOk() }
 
+    // ---- Enregistrement / chargement de la configuration ----
+    var menuOpen by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<List<SmsButton>?>(null) }
+    fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
+    fun plural(n: Int) = if (n > 1) "$n boutons" else "$n bouton"
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val list = buttons
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { ConfigFile.write(context, uri, list) }.isSuccess }
+            snackbar.showSnackbar(if (ok) "Configuration enregistrée (${plural(list.size)})" else "Échec de l'enregistrement")
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { runCatching { ConfigFile.read(context, uri) }.getOrNull() }
+            when {
+                loaded == null -> snackbar.showSnackbar("Fichier de configuration invalide")
+                loaded.isEmpty() -> snackbar.showSnackbar("Ce fichier ne contient aucun bouton")
+                buttons.isEmpty() -> {
+                    SmsRepository.replaceButtons(loaded)
+                    snackbar.showSnackbar("Configuration chargée (${plural(loaded.size)})")
+                }
+                else -> pendingImport = loaded
+            }
+        }
+    }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
@@ -154,14 +194,56 @@ fun HomeScreen() {
             LargeTopAppBar(
                 title = { Text("SmsCom", fontWeight = FontWeight.SemiBold) },
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    if (editMode) {
+                        FilledTonalButton(
+                            onClick = { editMode = false },
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Terminé")
+                        }
+                    } else {
+                        IconButton(onClick = { if (buttons.isEmpty()) { editing = null; showEditor = true } else editMode = true }) {
+                            Icon(Icons.Rounded.Edit, "Modifier ou ajouter des boutons")
+                        }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Rounded.MoreVert, "Plus d'options")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Enregistrer la configuration") },
+                                    leadingIcon = { Icon(Icons.Rounded.Save, null) },
+                                    enabled = buttons.isNotEmpty(),
+                                    onClick = {
+                                        menuOpen = false
+                                        exportLauncher.launch(ConfigFile.suggestedName())
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Charger une configuration") },
+                                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        importLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { editing = null; showEditor = true },
-                icon = { Icon(Icons.Rounded.Add, null) },
-                text = { Text("Nouveau bouton") },
-            )
+            AnimatedVisibility(editMode, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                ExtendedFloatingActionButton(
+                    onClick = { editing = null; showEditor = true },
+                    icon = { Icon(Icons.Rounded.Add, null) },
+                    text = { Text("Ajouter un bouton") },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -181,12 +263,22 @@ fun HomeScreen() {
 
             item { SectionHeader(icon = Icons.Rounded.Sms, title = "Mes boutons", count = buttons.size) }
 
+            if (editMode) {
+                item {
+                    Text(
+                        "Touchez un bouton pour le modifier ou le supprimer.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             if (buttons.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.AutoMirrored.Rounded.Send,
                         title = "Aucun bouton",
-                        text = "Créez un bouton avec un nom, un numéro et un message, puis envoyez-le d'un simple appui.",
+                        text = "Créez un bouton avec un nom, un numéro et un message, puis envoyez-le d'un simple appui. Le crayon en haut de l'écran permet ensuite d'ajouter ou de modifier vos boutons.",
                         action = "Créer un bouton",
                         onAction = { editing = null; showEditor = true },
                     )
@@ -194,26 +286,22 @@ fun HomeScreen() {
             } else {
                 items(buttons.chunked(2), key = { row -> row.joinToString { it.id } }) { row ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         row.forEach { b ->
                             ButtonCard(
                                 button = b,
                                 status = statuses[b.id],
-                                lastReply = lastReplyByButton[b.id],
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                onSend = {
-                                    if (!b.enabled) {
-                                        scope.launch { snackbar.showSnackbar("« ${b.name} » est désactivé") }
-                                    } else if (!context.granted(Manifest.permission.SEND_SMS)) {
-                                        requestPermissions()
-                                    } else {
-                                        confirmSend = b
+                                editMode = editMode,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    when {
+                                        editMode -> { editing = b; showEditor = true }
+                                        !context.granted(Manifest.permission.SEND_SMS) -> requestPermissions()
+                                        else -> confirmSend = b
                                     }
                                 },
-                                onEdit = { editing = b; showEditor = true },
-                                onToggle = { SmsRepository.setEnabled(b.id, it) },
                             )
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -269,6 +357,33 @@ fun HomeScreen() {
         )
     }
 
+    pendingImport?.let { loaded ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            icon = { Icon(Icons.Rounded.FolderOpen, null) },
+            title = { Text("Charger ${plural(loaded.size)} ?") },
+            text = {
+                Text(
+                    "Remplacer : vos boutons actuels (${buttons.size}) sont supprimés et remplacés.\n" +
+                        "Ajouter : les boutons du fichier s'ajoutent aux vôtres."
+                )
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        SmsRepository.mergeButtons(loaded); pendingImport = null
+                        toast("${plural(loaded.size)} ajouté${if (loaded.size > 1) "s" else ""}")
+                    }) { Text("Ajouter") }
+                    Button(onClick = {
+                        SmsRepository.replaceButtons(loaded); pendingImport = null
+                        toast("Configuration chargée (${plural(loaded.size)})")
+                    }) { Text("Remplacer") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Annuler") } },
+        )
+    }
+
     if (showEditor) {
         EditButtonSheet(
             initial = editing,
@@ -311,108 +426,70 @@ private fun SectionHeader(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Bouton d'envoi épuré : uniquement le nom et la commande d'envoi. */
 @Composable
 private fun ButtonCard(
     button: SmsButton,
     status: SendStatus?,
-    lastReply: Reply?,
+    editMode: Boolean,
     modifier: Modifier = Modifier,
-    onSend: () -> Unit,
-    onEdit: () -> Unit,
-    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit,
 ) {
     val color = buttonColor(button.colorIndex)
-    val contentAlpha = if (button.enabled) 1f else 0.45f
     Card(
-        modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
-            .combinedClickable(onClick = onSend, onLongClick = onEdit),
+        onClick = onClick,
+        modifier = modifier.height(88.dp),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (button.enabled) color.copy(alpha = 0.12f)
-            else MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.14f)),
+        border = if (editMode) BorderStroke(2.dp, color.copy(alpha = 0.6f)) else null,
     ) {
-        Column(Modifier.padding(14.dp).animateContentSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .alpha(contentAlpha)
-                        .clip(CircleShape)
-                        .background(color),
-                ) {
-                    Text(
-                        button.name.trim().take(1).uppercase().ifEmpty { "?" },
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Edit, "Modifier", modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.alpha(contentAlpha)) {
-                Text(button.name, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(button.phone, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                Spacer(Modifier.height(6.dp))
-                Text(button.message, style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (lastReply != null) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Reply, null, modifier = Modifier.size(14.dp), tint = color)
-                    Spacer(Modifier.width(6.dp))
-                    Text(lastReply.body, style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { StatusLabel(status, button.enabled, color) }
-                Switch(checked = button.enabled, onCheckedChange = onToggle)
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp),
+        ) {
+            Text(
+                button.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            SendIndicator(status, editMode, color)
         }
     }
 }
 
+/** Pastille ronde : envoi, progression, succès (quelques secondes), échec ou modification. */
 @Composable
-private fun StatusLabel(status: SendStatus?, enabled: Boolean, color: Color) {
-    val (icon, text, tint) = when {
-        !enabled -> Triple(null, "Désactivé", MaterialTheme.colorScheme.onSurfaceVariant)
-        status?.state == SendState.SENDING -> Triple(null, "Envoi…", color)
-        status?.state == SendState.SENT ->
-            Triple(Icons.Rounded.CheckCircle, "Envoyé ${formatTime(status.timestamp)}", Color(0xFF10B981))
-        status?.state == SendState.FAILED ->
-            Triple(Icons.Rounded.ErrorOutline, "Échec", MaterialTheme.colorScheme.error)
-        else -> Triple(Icons.AutoMirrored.Rounded.Send, "Envoyer", color)
+private fun SendIndicator(status: SendStatus?, editMode: Boolean, color: Color) {
+    var showSent by remember { mutableStateOf(false) }
+    LaunchedEffect(status) {
+        showSent = status?.state == SendState.SENT &&
+            System.currentTimeMillis() - status.timestamp < 3_000
+        if (showSent) { delay(3_000); showSent = false }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (status?.state == SendState.SENDING && enabled) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = color)
-        } else if (icon != null) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+    val failed = status?.state == SendState.FAILED
+    val background = when {
+        editMode -> MaterialTheme.colorScheme.surface
+        failed -> MaterialTheme.colorScheme.error
+        showSent -> Color(0xFF10B981)
+        else -> color
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(48.dp).clip(CircleShape).background(background),
+    ) {
+        when {
+            editMode -> Icon(Icons.Rounded.Edit, "Modifier", tint = color, modifier = Modifier.size(22.dp))
+            status?.state == SendState.SENDING ->
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Color.White)
+            failed -> Icon(Icons.Rounded.ErrorOutline, "Échec de l'envoi", tint = Color.White)
+            showSent -> Icon(Icons.Rounded.Check, "Envoyé", tint = Color.White)
+            else -> Icon(Icons.AutoMirrored.Rounded.Send, "Envoyer", tint = Color.White,
+                modifier = Modifier.size(22.dp))
         }
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = tint,
-            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
