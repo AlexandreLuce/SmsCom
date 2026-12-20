@@ -77,7 +77,6 @@ import com.smscom.app.data.ConfigFile
 import com.smscom.app.data.SendState
 import com.smscom.app.data.SmsButton
 import com.smscom.app.data.SmsRepository
-import com.smscom.app.data.samePhone
 import com.smscom.app.sms.SmsSender
 import com.smscom.app.ui.theme.ButtonColors
 import kotlinx.coroutines.Dispatchers
@@ -191,10 +190,9 @@ fun HomeScreen() {
 
     // ---- Réponses ----
     val newCount = replies.count { it.timestamp > lastSeen }
-    // Bouton correspondant à chaque numéro, calculé une fois par changement de données.
-    val buttonForPhone = remember(buttons, replies) {
-        replies.map { it.phone }.distinct()
-            .associateWith { phone -> buttons.firstOrNull { samePhone(it.phone, phone) } }
+    // Bouton de chaque réponse, calculé une fois par changement de données.
+    val buttonOfReply = remember(buttons, replies) {
+        replies.associate { it.id to SmsRepository.buttonOf(it) }
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -356,7 +354,7 @@ fun HomeScreen() {
                 items(replies, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { r ->
                     ReplyCard(
                         reply = r,
-                        button = buttonForPhone[r.phone],
+                        button = buttonOfReply[r.id],
                         isNew = r.timestamp > lastSeen,
                         onDelete = { SmsRepository.deleteReply(r.id) },
                         modifier = Modifier.animateItem(),
