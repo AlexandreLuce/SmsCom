@@ -36,8 +36,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -46,6 +49,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -87,13 +92,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smscom.app.data.SendState
 import com.smscom.app.data.SendStatus
 import com.smscom.app.data.SmsButton
+import com.smscom.app.data.ConfigFile
 import com.smscom.app.data.Reply
 import com.smscom.app.data.SmsRepository
 import com.smscom.app.data.samePhone
 import com.smscom.app.sms.SmsSender
 import com.smscom.app.ui.theme.buttonColor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -144,6 +152,40 @@ fun HomeScreen() {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionsOk = smsPermissionsOk() }
 
+    // ---- Enregistrement / chargement de la configuration ----
+    var menuOpen by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<List<SmsButton>?>(null) }
+    fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
+    fun plural(n: Int) = if (n > 1) "$n boutons" else "$n bouton"
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val list = buttons
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { ConfigFile.write(context, uri, list) }.isSuccess }
+            snackbar.showSnackbar(if (ok) "Configuration enregistrée (${plural(list.size)})" else "Échec de l'enregistrement")
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { runCatching { ConfigFile.read(context, uri) }.getOrNull() }
+            when {
+                loaded == null -> snackbar.showSnackbar("Fichier de configuration invalide")
+                loaded.isEmpty() -> snackbar.showSnackbar("Ce fichier ne contient aucun bouton")
+                buttons.isEmpty() -> {
+                    SmsRepository.replaceButtons(loaded)
+                    snackbar.showSnackbar("Configuration chargée (${plural(loaded.size)})")
+                }
+                else -> pendingImport = loaded
+            }
+        }
+    }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
@@ -165,6 +207,30 @@ fun HomeScreen() {
                     } else {
                         IconButton(onClick = { if (buttons.isEmpty()) { editing = null; showEditor = true } else editMode = true }) {
                             Icon(Icons.Rounded.Edit, "Modifier ou ajouter des boutons")
+                        }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Rounded.MoreVert, "Plus d'options")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Enregistrer la configuration") },
+                                    leadingIcon = { Icon(Icons.Rounded.Save, null) },
+                                    enabled = buttons.isNotEmpty(),
+                                    onClick = {
+                                        menuOpen = false
+                                        exportLauncher.launch(ConfigFile.suggestedName())
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Charger une configuration") },
+                                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        importLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -288,6 +354,33 @@ fun HomeScreen() {
                 confirmSend = null
                 SmsSender.send(context, b)
             },
+        )
+    }
+
+    pendingImport?.let { loaded ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            icon = { Icon(Icons.Rounded.FolderOpen, null) },
+            title = { Text("Charger ${plural(loaded.size)} ?") },
+            text = {
+                Text(
+                    "Remplacer : vos boutons actuels (${buttons.size}) sont supprimés et remplacés.\n" +
+                        "Ajouter : les boutons du fichier s'ajoutent aux vôtres."
+                )
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        SmsRepository.mergeButtons(loaded); pendingImport = null
+                        toast("${plural(loaded.size)} ajouté${if (loaded.size > 1) "s" else ""}")
+                    }) { Text("Ajouter") }
+                    Button(onClick = {
+                        SmsRepository.replaceButtons(loaded); pendingImport = null
+                        toast("Configuration chargée (${plural(loaded.size)})")
+                    }) { Text("Remplacer") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Annuler") } },
         )
     }
 

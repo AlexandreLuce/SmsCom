@@ -12,6 +12,11 @@ Application Android pour envoyer des SMS préenregistrés d'un simple appui.
   au mode envoi.
 - Chaque bouton est paramétré avec un nom, un numéro (saisi ou choisi dans les
   contacts), un message et une couleur.
+- **Enregistrer / charger la configuration** (menu ⋮ en haut à droite) : les
+  boutons sont sauvegardés dans un fichier `.json` à l'emplacement de votre choix
+  (téléphone, carte SD, Google Drive…). Au chargement, on choisit de
+  **remplacer** les boutons actuels ou de les **compléter**. Pratique pour
+  sauvegarder ses boutons, changer de téléphone ou les partager.
 - **Confirmation avant envoi** pour éviter les envois accidentels.
 - **Zone « Réponses »** : les SMS reçus des numéros enregistrés s'affichent dans
   l'application.
@@ -67,7 +72,10 @@ sinon : Paramètres Android → Applications → SmsCom → Autorisations.
 3. **Test réel** : créer un bouton vers un proche et lui demander de répondre.
 4. **Mode édition** : toucher le crayon en haut, ajouter un bouton, en modifier
    un autre puis toucher « Terminé ».
-5. **Message long** : un message de plus de 160 caractères (ou 70 avec
+5. **Sauvegarde** : menu ⋮ → « Enregistrer la configuration », puis supprimer
+   un bouton et faire ⋮ → « Charger une configuration » → « Remplacer » : le
+   bouton revient.
+6. **Message long** : un message de plus de 160 caractères (ou 70 avec
    emojis) est envoyé en plusieurs SMS ; le compteur l'indique.
 
 > Les SMS sont facturés selon votre forfait. Avec un téléphone double SIM,

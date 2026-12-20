@@ -65,6 +65,26 @@ object SmsRepository {
         saveButtons()
     }
 
+    /** Remplace tous les boutons par ceux d'une configuration chargée. */
+    fun replaceButtons(list: List<SmsButton>) {
+        _buttons.value = list.distinctBy { it.id }
+        _sendStatus.value = emptyMap()
+        saveButtons()
+    }
+
+    /**
+     * Ajoute les boutons d'une configuration chargée aux boutons existants.
+     * Un bouton déjà présent (même identifiant) est mis à jour.
+     */
+    fun mergeButtons(list: List<SmsButton>) {
+        _buttons.update { current ->
+            val incoming = list.associateBy { it.id }
+            current.map { incoming[it.id] ?: it } +
+                list.filter { b -> current.none { it.id == b.id } }.distinctBy { it.id }
+        }
+        saveButtons()
+    }
+
     fun buttonForPhone(phone: String): SmsButton? =
         _buttons.value.firstOrNull { samePhone(it.phone, phone) }
 
@@ -126,28 +146,11 @@ object SmsRepository {
     // ---- Sérialisation ----
 
     private fun saveButtons() {
-        val arr = JSONArray()
-        _buttons.value.forEach { b ->
-            arr.put(JSONObject().apply {
-                put("id", b.id); put("name", b.name); put("phone", b.phone)
-                put("message", b.message); put("color", b.colorIndex)
-            })
-        }
-        prefs.edit().putString(KEY_BUTTONS, arr.toString()).apply()
+        prefs.edit().putString(KEY_BUTTONS, buttonsToJson(_buttons.value).toString()).apply()
     }
 
     private fun readButtons(): List<SmsButton> = runCatching {
-        val arr = JSONArray(prefs.getString(KEY_BUTTONS, "[]"))
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            SmsButton(
-                id = o.getString("id"),
-                name = o.getString("name"),
-                phone = o.getString("phone"),
-                message = o.getString("message"),
-                colorIndex = o.optInt("color", 0),
-            )
-        }
+        buttonsFromJson(JSONArray(prefs.getString(KEY_BUTTONS, "[]")))
     }.getOrDefault(emptyList())
 
     private fun saveReplies() {
