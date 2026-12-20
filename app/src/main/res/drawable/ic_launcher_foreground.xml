@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Bulle de message -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M36,34h36a6,6 0,0 1,6 6v22a6,6 0,0 1,-6 6H50l-10,8v-8h-4a6,6 0,0 1,-6 -6V40a6,6 0,0 1,6 -6z" />
+    <!-- Avion en papier -->
+    <path android:fillColor="#FF5B4BE8"
+        android:pathData="M42,51l26,-9l-9,23l-5,-9z" />
+    <path android:fillColor="#FF8B7FF0"
+        android:pathData="M54,56l14,-14l-14,9z" />
+</vector>
