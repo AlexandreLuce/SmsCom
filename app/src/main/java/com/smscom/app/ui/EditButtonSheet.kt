@@ -100,7 +100,6 @@ fun EditButtonSheet(
                 }
             }
         }
-        }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
