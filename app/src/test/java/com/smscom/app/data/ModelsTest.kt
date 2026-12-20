@@ -34,4 +34,22 @@ class ModelsTest {
         assertEquals(2, smsSegments("ç".repeat(71)))
         assertEquals(2, smsSegments("€".repeat(81)))         // € compte double
     }
+
+    @Test
+    fun `reponse rattachee au dernier bouton envoye vers ce numero`() {
+        val arrive = SmsButton(id = "a", name = "J'arrive", phone = "0612345678", message = "x")
+        val rentre = SmsButton(id = "b", name = "Bien rentré", phone = "+33 6 12 34 56 78", message = "y")
+        val autre = SmsButton(id = "c", name = "Autre", phone = "0700000000", message = "z")
+        val buttons = listOf(arrive, rentre, autre)
+
+        // Aucun envoi mémorisé : premier bouton correspondant.
+        assertEquals(arrive, pickButtonForReply(buttons, "+33612345678", emptyMap()))
+        // « Bien rentré » envoyé en dernier : c'est lui qui est retenu.
+        assertEquals(rentre, pickButtonForReply(buttons, "+33612345678", mapOf("a" to 100L, "b" to 200L)))
+        assertEquals(arrive, pickButtonForReply(buttons, "+33612345678", mapOf("a" to 300L, "b" to 200L)))
+        // Un envoi vers un autre numéro n'influence pas le choix.
+        assertEquals(arrive, pickButtonForReply(buttons, "+33612345678", mapOf("c" to 999L, "a" to 1L)))
+        // Numéro inconnu.
+        assertEquals(null, pickButtonForReply(buttons, "0699999999", mapOf("a" to 1L)))
+    }
 }

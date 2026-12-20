@@ -15,6 +15,7 @@ object SmsRepository {
     private const val KEY_BUTTONS = "buttons"
     private const val KEY_REPLIES = "entries"
     private const val KEY_LAST_SEEN = "last_seen"
+    private const val KEY_LAST_SENT = "last_sent"
     private const val MAX_REPLIES = 200
 
     private lateinit var prefs: SharedPreferences
@@ -37,6 +38,13 @@ object SmsRepository {
     @Volatile
     var appVisible: Boolean = false
 
+    /**
+     * Date du dernier envoi de chaque bouton (identifiant → horodatage), persistée :
+     * sert à rattacher une réponse au bouton réellement actionné, même si
+     * plusieurs boutons visent le même numéro.
+     */
+    private var lastSent: Map<String, Long> = emptyMap()
+
     /** Parties de SMS dont on attend encore l'accusé d'envoi, par bouton. */
     private val pendingParts = HashMap<String, Int>()
 
@@ -47,6 +55,7 @@ object SmsRepository {
         _buttons.value = readButtons()
         _replies.value = readReplies()
         _lastSeen.value = prefs.getLong(KEY_LAST_SEEN, 0L)
+        lastSent = readLastSent()
     }
 
     // ---- Boutons ----
@@ -63,6 +72,7 @@ object SmsRepository {
         _buttons.update { list -> list.filterNot { it.id == id } }
         _sendStatus.update { it - id }
         saveButtons()
+        if (id in lastSent) { lastSent = lastSent - id; saveLastSent() }
     }
 
     /** Applique un nouvel ordre d'affichage (identifiants des boutons dans l'ordre voulu). */
@@ -95,8 +105,13 @@ object SmsRepository {
         saveButtons()
     }
 
-    fun buttonForPhone(phone: String): SmsButton? =
-        _buttons.value.firstOrNull { samePhone(it.phone, phone) }
+    /** Bouton auquel rattacher une réponse venant de [phone] (voir [pickButtonForReply]). */
+    @Synchronized
+    fun buttonForReply(phone: String): SmsButton? = pickButtonForReply(_buttons.value, phone, lastSent)
+
+    /** Bouton d'une réponse : celui enregistré à la réception, sinon déduit du numéro. */
+    fun buttonOf(reply: Reply): SmsButton? =
+        _buttons.value.firstOrNull { it.id == reply.buttonId } ?: buttonForReply(reply.phone)
 
     // ---- Réponses ----
 
@@ -125,6 +140,8 @@ object SmsRepository {
 
     @Synchronized
     fun startSending(buttonId: String, parts: Int) {
+        lastSent = lastSent + (buttonId to System.currentTimeMillis())
+        saveLastSent()
         pendingParts[buttonId] = parts
         _sendStatus.update { it + (buttonId to SendStatus(SendState.SENDING)) }
     }
@@ -163,11 +180,23 @@ object SmsRepository {
         buttonsFromJson(JSONArray(prefs.getString(KEY_BUTTONS, "[]")))
     }.getOrDefault(emptyList())
 
+    private fun saveLastSent() {
+        val o = JSONObject()
+        lastSent.forEach { (id, ts) -> o.put(id, ts) }
+        prefs.edit().putString(KEY_LAST_SENT, o.toString()).apply()
+    }
+
+    private fun readLastSent(): Map<String, Long> = runCatching {
+        val o = JSONObject(prefs.getString(KEY_LAST_SENT, "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.getLong(it) }
+    }.getOrDefault(emptyMap())
+
     private fun saveReplies() {
         val arr = JSONArray()
         _replies.value.forEach { r ->
             arr.put(JSONObject().apply {
                 put("id", r.id); put("phone", r.phone); put("body", r.body); put("ts", r.timestamp)
+                r.buttonId?.let { put("button", it) }
             })
         }
         prefs.edit().putString(KEY_REPLIES, arr.toString()).apply()
@@ -182,6 +211,7 @@ object SmsRepository {
             .map { o ->
                 Reply(
                     id = o.getString("id"),
+                    buttonId = o.optString("button").ifBlank { null },
                     phone = o.getString("phone"),
                     body = o.getString("body"),
                     timestamp = o.getLong("ts"),

@@ -20,8 +20,13 @@ class SmsReceiver : BroadcastReceiver() {
             .filter { it?.originatingAddress != null }
             .groupBy { it.originatingAddress!! }
             .forEach { (from, parts) ->
-                val button = SmsRepository.buttonForPhone(from) ?: return@forEach
-                val reply = Reply(phone = from, body = parts.joinToString("") { it.messageBody.orEmpty() })
+                // Rattachée au dernier bouton envoyé vers ce numéro.
+                val button = SmsRepository.buttonForReply(from) ?: return@forEach
+                val reply = Reply(
+                    buttonId = button.id,
+                    phone = from,
+                    body = parts.joinToString("") { it.messageBody.orEmpty() },
+                )
                 SmsRepository.addReply(reply)
                 if (!SmsRepository.appVisible) ReplyNotifier.notify(context, button, reply)
             }

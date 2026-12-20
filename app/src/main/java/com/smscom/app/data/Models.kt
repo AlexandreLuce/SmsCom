@@ -14,6 +14,8 @@ data class SmsButton(
 /** Une réponse (SMS reçu) d'un destinataire enregistré dans un bouton. */
 data class Reply(
     val id: String = UUID.randomUUID().toString(),
+    /** Bouton auquel la réponse est rattachée (déterminé à la réception). */
+    val buttonId: String? = null,
     val phone: String,
     val body: String,
     val timestamp: Long = System.currentTimeMillis(),
@@ -37,6 +39,19 @@ fun samePhone(a: String, b: String): Boolean {
     if (da.isEmpty() || db.isEmpty()) return false
     if (da.length < 9 || db.length < 9) return da == db
     return da.takeLast(9) == db.takeLast(9)
+}
+
+/**
+ * Détermine le bouton auquel rattacher une réponse venant de [phone].
+ * Plusieurs boutons peuvent viser le même numéro : on retient celui qui a été
+ * envoyé le plus récemment ([lastSent] : identifiant du bouton → horodatage),
+ * sinon le premier bouton correspondant.
+ */
+fun pickButtonForReply(buttons: List<SmsButton>, phone: String, lastSent: Map<String, Long>): SmsButton? {
+    val candidates = buttons.filter { samePhone(it.phone, phone) }
+    return candidates.maxByOrNull { lastSent[it.id] ?: 0L }
+        ?.takeIf { (lastSent[it.id] ?: 0L) > 0L }
+        ?: candidates.firstOrNull()
 }
 
 private const val GSM_CHARS =
