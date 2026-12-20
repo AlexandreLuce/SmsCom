@@ -9,36 +9,43 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Stockage local (SharedPreferences + JSON) des boutons et de l'historique. */
+/** Stockage local (SharedPreferences + JSON) des boutons et des réponses. */
 object SmsRepository {
     private const val PREFS = "smscom"
     private const val KEY_BUTTONS = "buttons"
-    private const val KEY_ENTRIES = "entries"
+    private const val KEY_REPLIES = "entries"
     private const val KEY_LAST_SEEN = "last_seen"
-    private const val MAX_ENTRIES = 200
+    private const val MAX_REPLIES = 200
 
     private lateinit var prefs: SharedPreferences
 
     private val _buttons = MutableStateFlow<List<SmsButton>>(emptyList())
     val buttons: StateFlow<List<SmsButton>> = _buttons.asStateFlow()
 
-    private val _entries = MutableStateFlow<List<SmsEntry>>(emptyList())
-    /** Historique, le plus récent en premier. */
-    val entries: StateFlow<List<SmsEntry>> = _entries.asStateFlow()
+    private val _replies = MutableStateFlow<List<Reply>>(emptyList())
+    /** Réponses reçues, la plus récente en premier. */
+    val replies: StateFlow<List<Reply>> = _replies.asStateFlow()
 
     private val _sendStatus = MutableStateFlow<Map<String, SendStatus>>(emptyMap())
     val sendStatus: StateFlow<Map<String, SendStatus>> = _sendStatus.asStateFlow()
 
     private val _lastSeen = MutableStateFlow(0L)
-    /** Horodatage de la dernière consultation des réponses (pour les « nouveaux »). */
+    /** Horodatage de la dernière consultation des réponses (pour les « nouvelles »). */
     val lastSeen: StateFlow<Long> = _lastSeen.asStateFlow()
+
+    /** Vrai lorsque l'application est affichée à l'écran. */
+    @Volatile
+    var appVisible: Boolean = false
+
+    /** Parties de SMS dont on attend encore l'accusé d'envoi, par bouton. */
+    private val pendingParts = HashMap<String, Int>()
 
     @Synchronized
     fun init(context: Context) {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _buttons.value = readButtons()
-        _entries.value = readEntries()
+        _replies.value = readReplies()
         _lastSeen.value = prefs.getLong(KEY_LAST_SEEN, 0L)
     }
 
@@ -66,21 +73,21 @@ object SmsRepository {
     fun buttonForPhone(phone: String): SmsButton? =
         _buttons.value.firstOrNull { samePhone(it.phone, phone) }
 
-    // ---- Historique ----
+    // ---- Réponses ----
 
-    fun addEntry(entry: SmsEntry) {
-        _entries.update { (listOf(entry) + it).take(MAX_ENTRIES) }
-        saveEntries()
+    fun addReply(reply: Reply) {
+        _replies.update { (listOf(reply) + it).take(MAX_REPLIES) }
+        saveReplies()
     }
 
     fun clearReplies() {
-        _entries.update { list -> list.filterNot { it.incoming } }
-        saveEntries()
+        _replies.value = emptyList()
+        saveReplies()
     }
 
-    fun deleteEntry(id: String) {
-        _entries.update { list -> list.filterNot { it.id == id } }
-        saveEntries()
+    fun deleteReply(id: String) {
+        _replies.update { list -> list.filterNot { it.id == id } }
+        saveReplies()
     }
 
     fun markRepliesSeen() {
@@ -91,8 +98,34 @@ object SmsRepository {
 
     // ---- Statut d'envoi (non persistant) ----
 
-    fun setSendStatus(buttonId: String, state: SendState) {
-        _sendStatus.update { it + (buttonId to SendStatus(state)) }
+    @Synchronized
+    fun startSending(buttonId: String, parts: Int) {
+        pendingParts[buttonId] = parts
+        _sendStatus.update { it + (buttonId to SendStatus(SendState.SENDING)) }
+    }
+
+    /** Enregistre l'accusé d'envoi d'une partie ; « Envoyé » une fois toutes les parties parties. */
+    @Synchronized
+    fun onPartSent(buttonId: String, ok: Boolean) {
+        if (_sendStatus.value[buttonId]?.state != SendState.SENDING) return
+        if (!ok) {
+            pendingParts.remove(buttonId)
+            _sendStatus.update { it + (buttonId to SendStatus(SendState.FAILED)) }
+            return
+        }
+        val left = (pendingParts[buttonId] ?: 1) - 1
+        if (left > 0) {
+            pendingParts[buttonId] = left
+        } else {
+            pendingParts.remove(buttonId)
+            _sendStatus.update { it + (buttonId to SendStatus(SendState.SENT)) }
+        }
+    }
+
+    @Synchronized
+    fun markFailed(buttonId: String) {
+        pendingParts.remove(buttonId)
+        _sendStatus.update { it + (buttonId to SendStatus(SendState.FAILED)) }
     }
 
     // ---- Sérialisation ----
@@ -123,28 +156,29 @@ object SmsRepository {
         }
     }.getOrDefault(emptyList())
 
-    private fun saveEntries() {
+    private fun saveReplies() {
         val arr = JSONArray()
-        _entries.value.forEach { e ->
+        _replies.value.forEach { r ->
             arr.put(JSONObject().apply {
-                put("id", e.id); put("phone", e.phone); put("body", e.body)
-                put("ts", e.timestamp); put("in", e.incoming)
+                put("id", r.id); put("phone", r.phone); put("body", r.body); put("ts", r.timestamp)
             })
         }
-        prefs.edit().putString(KEY_ENTRIES, arr.toString()).apply()
+        prefs.edit().putString(KEY_REPLIES, arr.toString()).apply()
     }
 
-    private fun readEntries(): List<SmsEntry> = runCatching {
-        val arr = JSONArray(prefs.getString(KEY_ENTRIES, "[]"))
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            SmsEntry(
-                id = o.getString("id"),
-                phone = o.getString("phone"),
-                body = o.getString("body"),
-                timestamp = o.getLong("ts"),
-                incoming = o.getBoolean("in"),
-            )
-        }
+    private fun readReplies(): List<Reply> = runCatching {
+        val arr = JSONArray(prefs.getString(KEY_REPLIES, "[]"))
+        (0 until arr.length())
+            .map { arr.getJSONObject(it) }
+            // La version 1.0 enregistrait aussi les SMS envoyés (« in » = false) : on les ignore.
+            .filter { it.optBoolean("in", true) }
+            .map { o ->
+                Reply(
+                    id = o.getString("id"),
+                    phone = o.getString("phone"),
+                    body = o.getString("body"),
+                    timestamp = o.getLong("ts"),
+                )
+            }
     }.getOrDefault(emptyList())
 }

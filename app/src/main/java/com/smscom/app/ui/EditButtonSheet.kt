@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.smscom.app.data.SmsButton
+import com.smscom.app.data.smsSegments
 import com.smscom.app.ui.theme.ButtonColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,18 +85,21 @@ fun EditButtonSheet(
     // Sélection d'un numéro dans les contacts (aucune autorisation requise).
     val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = res.data?.data ?: return@rememberLauncherForActivityResult
-        context.contentResolver.query(
-            uri,
-            arrayOf(
-                ContactsContract.CommonDataKinds.Phone.NUMBER,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ),
-            null, null, null,
-        )?.use { c ->
-            if (c.moveToFirst()) {
-                phone = c.getString(0) ?: phone
-                if (name.isBlank()) name = c.getString(1) ?: ""
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ),
+                null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    phone = c.getString(0) ?: phone
+                    if (name.isBlank()) name = c.getString(1) ?: ""
+                }
             }
+        }
         }
     }
 
@@ -154,9 +158,7 @@ fun EditButtonSheet(
                 isError = triedSave && messageError,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 supportingText = {
-                    val len = message.length
-                    val parts = if (len <= 160) 1 else (len + 152) / 153
-                    Text("$len caractères · $parts SMS")
+                    Text("${message.length} caractères · ${smsSegments(message)} SMS")
                 },
                 modifier = Modifier.fillMaxWidth(),
             )

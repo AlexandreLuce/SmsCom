@@ -4,12 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
-import com.smscom.app.data.SmsEntry
+import com.smscom.app.data.Reply
 import com.smscom.app.data.SmsRepository
 
 /**
  * Capte les SMS entrants. Seuls les messages provenant d'un numéro
- * enregistré dans un bouton sont conservés et affichés.
+ * enregistré dans un bouton sont conservés, affichés et notifiés.
  */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -17,15 +17,13 @@ class SmsReceiver : BroadcastReceiver() {
         SmsRepository.init(context)
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         messages
-            .filter { it.originatingAddress != null }
+            .filter { it?.originatingAddress != null }
             .groupBy { it.originatingAddress!! }
             .forEach { (from, parts) ->
-                if (SmsRepository.buttonForPhone(from) == null) return@forEach
-                val body = parts.joinToString("") { it.messageBody ?: "" }
-                val ts = System.currentTimeMillis()
-                SmsRepository.addEntry(
-                    SmsEntry(phone = from, body = body, timestamp = ts, incoming = true)
-                )
+                val button = SmsRepository.buttonForPhone(from) ?: return@forEach
+                val reply = Reply(phone = from, body = parts.joinToString("") { it.messageBody.orEmpty() })
+                SmsRepository.addReply(reply)
+                if (!SmsRepository.appVisible) ReplyNotifier.notify(context, button, reply)
             }
     }
 }

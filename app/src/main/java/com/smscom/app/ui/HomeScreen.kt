@@ -2,6 +2,7 @@ package com.smscom.app.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -77,16 +78,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smscom.app.data.SendState
 import com.smscom.app.data.SendStatus
 import com.smscom.app.data.SmsButton
-import com.smscom.app.data.SmsEntry
+import com.smscom.app.data.Reply
 import com.smscom.app.data.SmsRepository
 import com.smscom.app.data.samePhone
 import com.smscom.app.sms.SmsSender
@@ -97,19 +100,30 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val SMS_PERMISSIONS = arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)
+/** Autorisations demandées : envoi et réception des SMS, et notifications (Android 13+). */
+private val APP_PERMISSIONS = buildList {
+    add(Manifest.permission.SEND_SMS)
+    add(Manifest.permission.RECEIVE_SMS)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+}.toTypedArray()
+
+private fun Context.granted(permission: String) =
+    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
     val buttons by SmsRepository.buttons.collectAsStateWithLifecycle()
-    val entries by SmsRepository.entries.collectAsStateWithLifecycle()
+    val replies by SmsRepository.replies.collectAsStateWithLifecycle()
     val statuses by SmsRepository.sendStatus.collectAsStateWithLifecycle()
     val lastSeen by SmsRepository.lastSeen.collectAsStateWithLifecycle()
 
-    val replies = remember(entries) { entries.filter { it.incoming } }
     val newCount = replies.count { it.timestamp > lastSeen }
+    // Dernière réponse de chaque bouton, calculée une seule fois par changement de données.
+    val lastReplyByButton = remember(buttons, replies) {
+        buttons.associate { b -> b.id to replies.firstOrNull { samePhone(it.phone, b.phone) } }
+    }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -118,18 +132,19 @@ fun HomeScreen() {
     var showEditor by remember { mutableStateOf(false) }
     var confirmSend by remember { mutableStateOf<SmsButton?>(null) }
 
-    fun hasPermissions() = SMS_PERMISSIONS.all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-    }
-    var permissionsOk by remember { mutableStateOf(hasPermissions()) }
+    // Le bandeau d'alerte ne concerne que les autorisations SMS (indispensables).
+    fun smsPermissionsOk() = context.granted(Manifest.permission.SEND_SMS) &&
+        context.granted(Manifest.permission.RECEIVE_SMS)
+    var permissionsOk by remember { mutableStateOf(smsPermissionsOk()) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissionsOk = hasPermissions() }
+    ) { permissionsOk = smsPermissionsOk() }
+    fun requestPermissions() = permissionLauncher.launch(APP_PERMISSIONS)
 
-    LaunchedEffect(Unit) { if (!permissionsOk) permissionLauncher.launch(SMS_PERMISSIONS) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionsOk = hasPermissions() }
-    // Les réponses affichées sont considérées comme lues lorsqu'on quitte l'application.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { SmsRepository.markRepliesSeen() }
+    LaunchedEffect(Unit) {
+        if (APP_PERMISSIONS.any { !context.granted(it) }) requestPermissions()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionsOk = smsPermissionsOk() }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -160,7 +175,7 @@ fun HomeScreen() {
         ) {
             if (!permissionsOk) {
                 item {
-                    PermissionBanner(onGrant = { permissionLauncher.launch(SMS_PERMISSIONS) })
+                    PermissionBanner(onGrant = ::requestPermissions)
                 }
             }
 
@@ -186,13 +201,13 @@ fun HomeScreen() {
                             ButtonCard(
                                 button = b,
                                 status = statuses[b.id],
-                                lastReply = replies.firstOrNull { samePhone(it.phone, b.phone) },
+                                lastReply = lastReplyByButton[b.id],
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onSend = {
                                     if (!b.enabled) {
                                         scope.launch { snackbar.showSnackbar("« ${b.name} » est désactivé") }
-                                    } else if (!hasPermissions()) {
-                                        permissionLauncher.launch(SMS_PERMISSIONS)
+                                    } else if (!context.granted(Manifest.permission.SEND_SMS)) {
+                                        requestPermissions()
                                     } else {
                                         confirmSend = b
                                     }
@@ -235,7 +250,7 @@ fun HomeScreen() {
                         entry = r,
                         button = buttons.firstOrNull { samePhone(it.phone, r.phone) },
                         isNew = r.timestamp > lastSeen,
-                        onDelete = { SmsRepository.deleteEntry(r.id) },
+                        onDelete = { SmsRepository.deleteReply(r.id) },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -301,7 +316,7 @@ private fun SectionHeader(
 private fun ButtonCard(
     button: SmsButton,
     status: SendStatus?,
-    lastReply: SmsEntry?,
+    lastReply: Reply?,
     modifier: Modifier = Modifier,
     onSend: () -> Unit,
     onEdit: () -> Unit,
@@ -403,7 +418,7 @@ private fun StatusLabel(status: SendStatus?, enabled: Boolean, color: Color) {
 
 @Composable
 private fun ReplyCard(
-    entry: SmsEntry,
+    entry: Reply,
     button: SmsButton?,
     isNew: Boolean,
     onDelete: () -> Unit,
@@ -489,7 +504,7 @@ private fun EmptyState(
             Spacer(Modifier.height(4.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                textAlign = TextAlign.Center)
             AnimatedVisibility(action != null) {
                 FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) {
                     Text(action ?: "")
@@ -555,5 +570,5 @@ fun formatTime(ts: Long): String {
     val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
         now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
     val pattern = if (sameDay) "HH:mm" else "dd/MM HH:mm"
-    return SimpleDateFormat(pattern, Locale.FRANCE).format(Date(ts))
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ts))
 }
