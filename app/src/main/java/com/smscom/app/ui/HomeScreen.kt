@@ -6,6 +6,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -24,8 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +41,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -77,6 +85,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +111,8 @@ import com.smscom.app.data.samePhone
 import com.smscom.app.sms.SmsSender
 import com.smscom.app.ui.theme.buttonColor
 import kotlinx.coroutines.Dispatchers
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -186,6 +200,20 @@ fun HomeScreen() {
         }
     }
 
+    // ---- Déplacement des boutons (glisser-déposer en mode édition) ----
+    val haptics = LocalHapticFeedback.current
+    // Copie locale mise à jour immédiatement pendant le glisser, enregistrée au lâcher.
+    var ordered by remember(buttons) { mutableStateOf(buttons) }
+    val gridState = rememberLazyGridState()
+    val reorderState = rememberReorderableLazyGridState(gridState) { from, to ->
+        val fromIndex = ordered.indexOfFirst { it.id == from.key }
+        val toIndex = ordered.indexOfFirst { it.id == to.key }
+        if (fromIndex >= 0 && toIndex >= 0) {
+            ordered = ordered.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
@@ -247,26 +275,29 @@ fun HomeScreen() {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
                 top = padding.calculateTopPadding() + 4.dp,
                 bottom = padding.calculateBottomPadding() + 96.dp,
             ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!permissionsOk) {
-                item {
+                fullWidthItem {
                     PermissionBanner(onGrant = ::requestPermissions)
                 }
             }
 
-            item { SectionHeader(icon = Icons.Rounded.Sms, title = "Mes boutons", count = buttons.size) }
+            fullWidthItem { SectionHeader(icon = Icons.Rounded.Sms, title = "Mes boutons", count = buttons.size) }
 
             if (editMode) {
-                item {
+                fullWidthItem {
                     Text(
-                        "Touchez un bouton pour le modifier ou le supprimer.",
+                        "Touchez un bouton pour le modifier ou le supprimer. Faites-le glisser pour le déplacer.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -274,7 +305,7 @@ fun HomeScreen() {
             }
 
             if (buttons.isEmpty()) {
-                item {
+                fullWidthItem {
                     EmptyState(
                         icon = Icons.AutoMirrored.Rounded.Send,
                         title = "Aucun bouton",
@@ -284,32 +315,37 @@ fun HomeScreen() {
                     )
                 }
             } else {
-                items(buttons.chunked(2), key = { row -> row.joinToString { it.id } }) { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        row.forEach { b ->
-                            ButtonCard(
-                                button = b,
-                                status = statuses[b.id],
-                                editMode = editMode,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    when {
-                                        editMode -> { editing = b; showEditor = true }
-                                        !context.granted(Manifest.permission.SEND_SMS) -> requestPermissions()
-                                        else -> confirmSend = b
-                                    }
-                                },
-                            )
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                items(ordered, key = { it.id }) { b ->
+                    ReorderableItem(reorderState, key = b.id, enabled = editMode) { isDragging ->
+                        ButtonCard(
+                            button = b,
+                            status = statuses[b.id],
+                            editMode = editMode,
+                            dragging = isDragging,
+                            // Appui long n'importe où sur la carte, ou glisser depuis la poignée.
+                            modifier = Modifier.longPressDraggableHandle(
+                                enabled = editMode,
+                                onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                onDragStopped = { SmsRepository.reorderButtons(ordered.map { it.id }) },
+                            ),
+                            handleModifier = Modifier.draggableHandle(
+                                enabled = editMode,
+                                onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                onDragStopped = { SmsRepository.reorderButtons(ordered.map { it.id }) },
+                            ),
+                            onClick = {
+                                when {
+                                    editMode -> { editing = b; showEditor = true }
+                                    !context.granted(Manifest.permission.SEND_SMS) -> requestPermissions()
+                                    else -> confirmSend = b
+                                }
+                            },
+                        )
                     }
                 }
             }
 
-            item {
+            fullWidthItem {
                 Spacer(Modifier.height(8.dp))
                 SectionHeader(
                     icon = Icons.Rounded.Forum,
@@ -325,7 +361,7 @@ fun HomeScreen() {
             }
 
             if (replies.isEmpty()) {
-                item {
+                fullWidthItem {
                     EmptyState(
                         icon = Icons.Rounded.Inbox,
                         title = "Aucune réponse",
@@ -333,7 +369,7 @@ fun HomeScreen() {
                     )
                 }
             } else {
-                items(replies, key = { it.id }) { r ->
+                items(replies, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { r ->
                     ReplyCard(
                         entry = r,
                         button = buttons.firstOrNull { samePhone(it.phone, r.phone) },
@@ -397,6 +433,10 @@ fun HomeScreen() {
     }
 }
 
+/** Élément occupant toute la largeur de la grille (titres, réponses…). */
+private fun LazyGridScope.fullWidthItem(content: @Composable LazyGridItemScope.() -> Unit) =
+    item(span = { GridItemSpan(maxLineSpan) }, content = content)
+
 @Composable
 private fun SectionHeader(
     icon: ImageVector,
@@ -432,21 +472,42 @@ private fun ButtonCard(
     button: SmsButton,
     status: SendStatus?,
     editMode: Boolean,
+    dragging: Boolean = false,
     modifier: Modifier = Modifier,
+    handleModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val color = buttonColor(button.colorIndex)
+    val elevation by animateDpAsState(if (dragging) 10.dp else 0.dp, label = "elevation")
+    val scale by animateFloatAsState(if (dragging) 1.05f else 1f, label = "scale")
     Card(
         onClick = onClick,
-        modifier = modifier.height(88.dp),
+        modifier = modifier
+            .height(88.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.14f)),
-        border = if (editMode) BorderStroke(2.dp, color.copy(alpha = 0.6f)) else null,
+        // Couleur opaque : le bouton déplacé ne laisse pas voir ceux qu'il survole.
+        colors = CardDefaults.cardColors(
+            containerColor = color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surface),
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+        border = if (editMode) BorderStroke(2.dp, color.copy(alpha = if (dragging) 1f else 0.6f)) else null,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(start = if (editMode) 4.dp else 16.dp, end = 12.dp),
         ) {
+            if (editMode) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = handleModifier.size(width = 32.dp, height = 56.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.DragIndicator, "Déplacer",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Text(
                 button.name,
                 style = MaterialTheme.typography.titleMedium,

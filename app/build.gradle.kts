@@ -12,8 +12,8 @@ android {
         applicationId = "com.smscom.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
@@ -68,6 +68,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Glisser-déposer dans les listes et grilles Compose.
+    implementation("sh.calvin.reorderable:reorderable:2.4.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     // Implémentation réelle d'org.json pour les tests (celle d'Android n'est qu'une ébauche).

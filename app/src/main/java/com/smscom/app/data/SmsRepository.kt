@@ -65,6 +65,16 @@ object SmsRepository {
         saveButtons()
     }
 
+    /** Applique un nouvel ordre d'affichage (identifiants des boutons dans l'ordre voulu). */
+    fun reorderButtons(ids: List<String>) {
+        _buttons.update { list ->
+            val byId = list.associateBy { it.id }
+            val reordered = ids.mapNotNull { byId[it] }
+            reordered + list.filter { it.id !in ids } // sécurité : rien n'est perdu
+        }
+        saveButtons()
+    }
+
     /** Remplace tous les boutons par ceux d'une configuration chargée. */
     fun replaceButtons(list: List<SmsButton>) {
         _buttons.value = list.distinctBy { it.id }
