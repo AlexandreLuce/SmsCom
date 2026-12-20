@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,7 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +61,7 @@ import com.smscom.app.ui.theme.ButtonColors
 @Composable
 fun EditButtonSheet(
     initial: SmsButton?,
+    defaultColorIndex: Int = 0,
     onDismiss: () -> Unit,
     onSave: (SmsButton) -> Unit,
     onDelete: (String) -> Unit,
@@ -69,12 +69,13 @@ fun EditButtonSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var phone by remember { mutableStateOf(initial?.phone ?: "") }
-    var message by remember { mutableStateOf(initial?.message ?: "") }
-    var colorIndex by remember { mutableIntStateOf(initial?.colorIndex ?: 0) }
-    var triedSave by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    // rememberSaveable : la saisie en cours survit à une rotation de l'écran.
+    var name by rememberSaveable { mutableStateOf(initial?.name ?: "") }
+    var phone by rememberSaveable { mutableStateOf(initial?.phone ?: "") }
+    var message by rememberSaveable { mutableStateOf(initial?.message ?: "") }
+    var colorIndex by rememberSaveable { mutableIntStateOf(initial?.colorIndex ?: defaultColorIndex) }
+    var triedSave by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     val nameError = name.isBlank()
     val phoneError = phone.count { it.isDigit() } < 3

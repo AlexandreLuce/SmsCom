@@ -8,8 +8,9 @@ Application Android pour envoyer des SMS préenregistrés d'un simple appui.
   d'envoi (qui indique aussi l'envoi en cours, le succès ou l'échec).
 - **Bouton général d'édition** (crayon en haut de l'écran) : il active le mode
   édition, où l'on peut **ajouter** un bouton (« Ajouter un bouton ») ou
-  **modifier / supprimer** un bouton existant en le touchant. « Terminé » revient
-  au mode envoi.
+  **modifier / supprimer** un bouton existant en le touchant, ou le **déplacer**
+  par glisser-déposer (poignée ⠿ à gauche du nom, ou appui long sur le bouton).
+  « Terminé » revient au mode envoi.
 - Chaque bouton est paramétré avec un nom, un numéro (saisi ou choisi dans les
   contacts), un message et une couleur.
 - **Enregistrer / charger la configuration** (menu ⋮ en haut à droite) : les
@@ -71,7 +72,8 @@ sinon : Paramètres Android → Applications → SmsCom → Autorisations.
    ; la toucher ouvre l'application.
 3. **Test réel** : créer un bouton vers un proche et lui demander de répondre.
 4. **Mode édition** : toucher le crayon en haut, ajouter un bouton, en modifier
-   un autre puis toucher « Terminé ».
+   un autre, faire glisser un bouton pour changer sa place, puis toucher
+   « Terminé » (l'ordre est conservé à la réouverture de l'application).
 5. **Sauvegarde** : menu ⋮ → « Enregistrer la configuration », puis supprimer
    un bouton et faire ⋮ → « Charger une configuration » → « Remplacer » : le
    bouton revient.
