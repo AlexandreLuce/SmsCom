@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -16,7 +17,6 @@ import com.smscom.app.R
 import com.smscom.app.data.Reply
 import com.smscom.app.data.SmsButton
 import com.smscom.app.ui.theme.buttonColor
-import androidx.compose.ui.graphics.toArgb
 
 /** Notification affichée quand un destinataire répond. */
 object ReplyNotifier {

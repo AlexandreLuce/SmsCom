@@ -15,6 +15,7 @@ import java.util.Locale
 object ConfigFile {
     private const val FORMAT = "SmsCom"
     private const val VERSION = 1
+    private const val MAX_FILE_BYTES = 1_000_000
 
     /** Nom de fichier proposé, ex. « SmsCom-boutons-2026-12-20.json ». */
     fun suggestedName(): String =
@@ -50,13 +51,25 @@ object ConfigFile {
 
     fun read(context: Context, uri: Uri): List<SmsButton> {
         val text = context.contentResolver.openInputStream(uri)?.use { input ->
-            // Garde-fou : une configuration fait quelques Ko au plus.
-            val bytes = input.readBytes()
-            require(bytes.size < 2_000_000) { "Fichier trop volumineux" }
+            // Garde-fou : une configuration fait quelques Ko ; on ne lit pas au-delà de 1 Mo.
+            val bytes = input.readNBytesCompat(MAX_FILE_BYTES + 1)
+            require(bytes.size <= MAX_FILE_BYTES) { "Fichier trop volumineux" }
             bytes.toString(Charsets.UTF_8)
         } ?: error("Impossible de lire le fichier")
         return fromJson(text)
     }
+}
+
+/** Lit au plus [max] octets (InputStream.readNBytes n'existe qu'à partir d'Android 13). */
+private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    while (out.size() < max) {
+        val n = read(buffer, 0, minOf(buffer.size, max - out.size()))
+        if (n < 0) break
+        out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
 }
 
 internal fun buttonsToJson(buttons: List<SmsButton>): JSONArray = JSONArray().apply {
