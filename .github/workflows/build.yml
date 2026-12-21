@@ -48,6 +48,7 @@ jobs:
 
       # Publie l'APK dans la release « dernier-build », téléchargeable depuis le téléphone.
       - name: Publier la release
+        if: github.ref_type == 'branch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -57,3 +58,18 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "SmsCom – dernier build (${GITHUB_REF_NAME})" \
             --notes "APK généré automatiquement depuis la branche ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}."
+
+      # Tag « vX.Y » : release versionnée avec l'APK et les notes du CHANGELOG.
+      - name: Publier la version
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp SmsCom.apk "SmsCom-${GITHUB_REF_NAME}.apk"
+          awk -v v="$VERSION" '/^## /{p = index($0, "## " v " ") == 1; next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Version ${VERSION}." > notes.md
+          gh release create "$GITHUB_REF_NAME" "SmsCom-${GITHUB_REF_NAME}.apk" \
+            --title "SmsCom ${VERSION}" \
+            --notes-file notes.md \
+            --latest

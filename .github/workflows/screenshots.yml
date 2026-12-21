@@ -2,6 +2,7 @@ name: Captures d'écran
 
 on:
   push:
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
