@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.smscom.app.data.Reply
 import com.smscom.app.data.SmsButton
+import com.smscom.app.data.formatPhone
 import com.smscom.app.ui.theme.buttonColor
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -73,7 +75,10 @@ fun SectionHeader(
         }
         if (badge > 0) {
             Spacer(Modifier.width(8.dp))
-            Badge { Text(if (badge == 1) "1 nouvelle" else "$badge nouvelles") }
+            Badge(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Text(if (badge == 1) "1 nouvelle" else "$badge nouvelles") }
         }
         Spacer(Modifier.weight(1f))
         action?.invoke()
@@ -108,7 +113,7 @@ fun ReplyCard(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        button?.name ?: reply.phone,
+                        button?.name ?: formatPhone(reply.phone),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -186,6 +191,28 @@ fun EmptyState(
     }
 }
 
+/** Bandeau d'information discret (mode édition…). */
+@Composable
+fun HintBanner(text: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.Info, null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
 @Composable
 fun PermissionBanner(onGrant: () -> Unit) {
     Surface(
@@ -215,7 +242,7 @@ fun ConfirmSendDialog(button: SmsButton, onDismiss: () -> Unit, onConfirm: () ->
         title = { Text("Envoyer « ${button.name} » ?") },
         text = {
             Column {
-                Text("À ${button.phone}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("À ${formatPhone(button.phone)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),

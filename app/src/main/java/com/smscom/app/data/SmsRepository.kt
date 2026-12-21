@@ -16,6 +16,7 @@ object SmsRepository {
     private const val KEY_REPLIES = "entries"
     private const val KEY_LAST_SEEN = "last_seen"
     private const val KEY_LAST_SENT = "last_sent"
+    private const val KEY_CONFIRM_SEND = "confirm_send"
     private const val MAX_REPLIES = 200
 
     private lateinit var prefs: SharedPreferences
@@ -33,6 +34,15 @@ object SmsRepository {
     private val _lastSeen = MutableStateFlow(0L)
     /** Horodatage de la dernière consultation des réponses (pour les « nouvelles »). */
     val lastSeen: StateFlow<Long> = _lastSeen.asStateFlow()
+
+    private val _confirmBeforeSend = MutableStateFlow(true)
+    /** Demander une confirmation avant chaque envoi (réglage). */
+    val confirmBeforeSend: StateFlow<Boolean> = _confirmBeforeSend.asStateFlow()
+
+    fun setConfirmBeforeSend(value: Boolean) {
+        _confirmBeforeSend.value = value
+        prefs.edit().putBoolean(KEY_CONFIRM_SEND, value).apply()
+    }
 
     /** Vrai lorsque l'application est affichée à l'écran. */
     @Volatile
@@ -56,6 +66,7 @@ object SmsRepository {
         _replies.value = readReplies()
         _lastSeen.value = prefs.getLong(KEY_LAST_SEEN, 0L)
         lastSent = readLastSent()
+        _confirmBeforeSend.value = prefs.getBoolean(KEY_CONFIRM_SEND, true)
     }
 
     // ---- Boutons ----

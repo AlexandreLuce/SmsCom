@@ -4,12 +4,16 @@ import java.util.UUID
 
 /** Un bouton d'envoi de SMS préenregistré. */
 data class SmsButton(
-    val id: String = UUID.randomUUID().toString(),
+    val id: String = newId(),
     val name: String,
     val phone: String,
     val message: String,
     val colorIndex: Int = 0,
-)
+) {
+    companion object {
+        fun newId(): String = UUID.randomUUID().toString()
+    }
+}
 
 /** Une réponse (SMS reçu) d'un destinataire enregistré dans un bouton. */
 data class Reply(
@@ -52,6 +56,23 @@ fun pickButtonForReply(buttons: List<SmsButton>, phone: String, lastSent: Map<St
     return candidates.maxByOrNull { lastSent[it.id] ?: 0L }
         ?.takeIf { (lastSent[it.id] ?: 0L) > 0L }
         ?: candidates.firstOrNull()
+}
+
+/**
+ * Mise en forme lisible d'un numéro français pour l'affichage :
+ * « 0612345678 » → « 06 12 34 56 78 », « +33612345678 » → « +33 6 12 34 56 78 ».
+ * Les autres formats sont laissés tels quels.
+ */
+fun formatPhone(raw: String): String {
+    val trimmed = raw.trim()
+    val d = trimmed.filter { it.isDigit() }
+    return when {
+        trimmed.startsWith("+33") && d.length == 11 ->
+            "+33 ${d[2]} " + d.substring(3).chunked(2).joinToString(" ")
+        !trimmed.startsWith("+") && d.length == 10 && d.startsWith("0") ->
+            d.chunked(2).joinToString(" ")
+        else -> trimmed
+    }
 }
 
 private const val GSM_CHARS =
