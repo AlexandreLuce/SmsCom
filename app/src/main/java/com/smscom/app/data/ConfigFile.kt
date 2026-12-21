@@ -84,7 +84,7 @@ internal fun buttonsToJson(buttons: List<SmsButton>): JSONArray = JSONArray().ap
 internal fun buttonsFromJson(arr: JSONArray): List<SmsButton> = List(arr.length()) { i ->
     val o = arr.getJSONObject(i)
     SmsButton(
-        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+        id = o.optString("id").ifBlank { SmsButton.newId() },
         name = o.getString("name"),
         phone = o.getString("phone"),
         message = o.getString("message"),

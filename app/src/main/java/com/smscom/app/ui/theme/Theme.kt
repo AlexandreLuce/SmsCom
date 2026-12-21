@@ -38,11 +38,15 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-fun SmsComTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun SmsComTheme(
+    dark: Boolean = isSystemInDarkTheme(),
+    /** Couleurs du fond d'écran (Android 12+) ; désactivable pour les captures d'écran. */
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val ctx = LocalContext.current
     val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> Dark
         else -> Light

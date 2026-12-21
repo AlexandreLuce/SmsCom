@@ -52,4 +52,13 @@ class ModelsTest {
         // Numéro inconnu.
         assertEquals(null, pickButtonForReply(buttons, "0699999999", mapOf("a" to 1L)))
     }
+
+    @Test
+    fun `mise en forme des numeros`() {
+        assertEquals("06 12 34 56 78", formatPhone("0612345678"))
+        assertEquals("06 12 34 56 78", formatPhone("06.12.34.56.78"))
+        assertEquals("+33 6 12 34 56 78", formatPhone("+33612345678"))
+        assertEquals("36179", formatPhone("36179"))
+        assertEquals("+44 20 7946 0958", formatPhone("+44 20 7946 0958"))
+    }
 }

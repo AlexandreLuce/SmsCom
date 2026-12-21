@@ -6,53 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridItemScope
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,20 +17,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smscom.app.data.ConfigFile
 import com.smscom.app.data.SendState
+import com.smscom.app.data.SendStatus
 import com.smscom.app.data.SmsButton
 import com.smscom.app.data.SmsRepository
 import com.smscom.app.sms.SmsSender
@@ -82,8 +34,6 @@ import com.smscom.app.ui.theme.ButtonColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyGridState
 
 /** Autorisations demandées : envoi et réception des SMS, et notifications (Android 13+). */
 private val APP_PERMISSIONS = buildList {
@@ -98,7 +48,10 @@ private fun Context.granted(permission: String) =
 private fun Context.smsPermissionsGranted() =
     granted(Manifest.permission.SEND_SMS) && granted(Manifest.permission.RECEIVE_SMS)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Écran principal relié aux données : stockage, autorisations, envoi, fichiers,
+ * dialogues. L'affichage lui-même est délégué à [HomeContent].
+ */
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
@@ -107,6 +60,7 @@ fun HomeScreen() {
     val replies by SmsRepository.replies.collectAsStateWithLifecycle()
     val statuses by SmsRepository.sendStatus.collectAsStateWithLifecycle()
     val lastSeen by SmsRepository.lastSeen.collectAsStateWithLifecycle()
+    val confirmBeforeSend by SmsRepository.confirmBeforeSend.collectAsStateWithLifecycle()
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -118,7 +72,6 @@ fun HomeScreen() {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmSendId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmClearReplies by rememberSaveable { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<List<SmsButton>?>(null) }
 
     fun openEditor(button: SmsButton?) { editingId = button?.id; showEditor = true }
@@ -141,6 +94,40 @@ fun HomeScreen() {
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionsOk = context.smsPermissionsGranted() }
+
+    // ---- Envoi ----
+    fun send(button: SmsButton) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        SmsSender.send(context, button)
+    }
+
+    fun requestSend(button: SmsButton) {
+        when {
+            // Évite un double envoi par appuis répétés.
+            statuses[button.id]?.state == SendState.SENDING -> Unit
+            !context.granted(Manifest.permission.SEND_SMS) -> requestPermissions()
+            confirmBeforeSend -> confirmSendId = button.id
+            else -> send(button)
+        }
+    }
+
+    // Signale chaque nouvel échec d'envoi, avec la possibilité de réessayer.
+    val previousStatuses = remember { arrayOf<Map<String, SendStatus>>(statuses) }
+    LaunchedEffect(statuses) {
+        val newlyFailed = statuses.filter { (id, s) ->
+            s.state == SendState.FAILED && previousStatuses[0][id]?.state != SendState.FAILED
+        }.keys
+        previousStatuses[0] = statuses
+        for (id in newlyFailed) {
+            val button = buttons.firstOrNull { it.id == id } ?: continue
+            val result = snackbar.showSnackbar(
+                "Échec de l'envoi de « ${button.name} »",
+                actionLabel = "Réessayer",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) send(button)
+        }
+    }
 
     // ---- Enregistrement / chargement de la configuration ----
     val exportLauncher = rememberLauncherForActivityResult(
@@ -173,196 +160,39 @@ fun HomeScreen() {
         }
     }
 
-    // ---- Déplacement des boutons (glisser-déposer en mode édition) ----
-    // Copie locale modifiée immédiatement pendant le glisser, enregistrée au lâcher.
-    var ordered by remember(buttons) { mutableStateOf(buttons) }
-    val gridState = rememberLazyGridState()
-    val reorderState = rememberReorderableLazyGridState(gridState) { from, to ->
-        val fromIndex = ordered.indexOfFirst { it.id == from.key }
-        val toIndex = ordered.indexOfFirst { it.id == to.key }
-        if (fromIndex >= 0 && toIndex >= 0) {
-            ordered = ordered.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-    val onDragStarted: (Offset) -> Unit = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-    val onDragStopped: () -> Unit = { SmsRepository.reorderButtons(ordered.map { it.id }) }
-
-    // ---- Réponses ----
-    val newCount = replies.count { it.timestamp > lastSeen }
     // Bouton de chaque réponse, calculé une fois par changement de données.
-    val buttonOfReply = remember(buttons, replies) {
+    val replyButtons = remember(buttons, replies) {
         replies.associate { it.id to SmsRepository.buttonOf(it) }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            LargeTopAppBar(
-                title = { Text("SmsCom", fontWeight = FontWeight.SemiBold) },
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    if (editMode) {
-                        FilledTonalButton(
-                            onClick = { editMode = false },
-                            modifier = Modifier.padding(end = 8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Terminé")
-                        }
-                    } else {
-                        IconButton(onClick = { if (buttons.isEmpty()) openEditor(null) else editMode = true }) {
-                            Icon(Icons.Rounded.Edit, "Modifier ou ajouter des boutons")
-                        }
-                        Box {
-                            IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Rounded.MoreVert, "Plus d'options")
-                            }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Enregistrer la configuration") },
-                                    leadingIcon = { Icon(Icons.Rounded.Save, null) },
-                                    enabled = buttons.isNotEmpty(),
-                                    onClick = {
-                                        menuOpen = false
-                                        exportLauncher.launch(ConfigFile.suggestedName())
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Charger une configuration") },
-                                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
-                                    onClick = {
-                                        menuOpen = false
-                                        importLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
+    HomeContent(
+        state = HomeUiState(
+            buttons = buttons,
+            replies = replies,
+            replyButtons = replyButtons,
+            statuses = statuses,
+            lastSeen = lastSeen,
+            editMode = editMode,
+            permissionsOk = permissionsOk,
+            confirmBeforeSend = confirmBeforeSend,
+        ),
+        actions = remember {
+            HomeActions(
+                onEditModeChange = { editMode = it },
+                onAddButton = { openEditor(null) },
+                onEditButton = { openEditor(it) },
+                onSendButton = { requestSend(it) },
+                onReorder = { SmsRepository.reorderButtons(it) },
+                onDeleteReply = { SmsRepository.deleteReply(it) },
+                onClearReplies = { confirmClearReplies = true },
+                onExport = { exportLauncher.launch(ConfigFile.suggestedName()) },
+                onImport = { importLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
+                onConfirmBeforeSendChange = { SmsRepository.setConfirmBeforeSend(it) },
+                onGrantPermissions = { requestPermissions() },
             )
         },
-        floatingActionButton = {
-            AnimatedVisibility(editMode, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                ExtendedFloatingActionButton(
-                    onClick = { openEditor(null) },
-                    icon = { Icon(Icons.Rounded.Add, null) },
-                    text = { Text("Ajouter un bouton") },
-                )
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp,
-                top = padding.calculateTopPadding() + 4.dp,
-                bottom = padding.calculateBottomPadding() + 96.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!permissionsOk) {
-                fullWidthItem { PermissionBanner(onGrant = ::requestPermissions) }
-            }
-
-            fullWidthItem { SectionHeader(icon = Icons.Rounded.Sms, title = "Mes boutons", count = buttons.size) }
-
-            if (editMode) {
-                fullWidthItem {
-                    Text(
-                        "Touchez un bouton pour le modifier ou le supprimer. Faites-le glisser pour le déplacer.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            if (buttons.isEmpty()) {
-                fullWidthItem {
-                    EmptyState(
-                        icon = Icons.AutoMirrored.Rounded.Send,
-                        title = "Aucun bouton",
-                        text = "Créez un bouton avec un nom, un numéro et un message, puis envoyez-le d'un simple appui. " +
-                            "Le crayon en haut de l'écran permet ensuite d'ajouter, modifier ou déplacer vos boutons.",
-                        action = "Créer un bouton",
-                        onAction = { openEditor(null) },
-                    )
-                }
-            } else {
-                items(ordered, key = { it.id }) { b ->
-                    ReorderableItem(reorderState, key = b.id, enabled = editMode) { isDragging ->
-                        ButtonCard(
-                            button = b,
-                            status = statuses[b.id],
-                            editMode = editMode,
-                            dragging = isDragging,
-                            // Appui long n'importe où sur la carte, ou glisser depuis la poignée.
-                            modifier = Modifier.longPressDraggableHandle(
-                                enabled = editMode,
-                                onDragStarted = onDragStarted,
-                                onDragStopped = onDragStopped,
-                            ),
-                            handleModifier = Modifier.draggableHandle(
-                                enabled = editMode,
-                                onDragStarted = onDragStarted,
-                                onDragStopped = onDragStopped,
-                            ),
-                            onClick = {
-                                when {
-                                    editMode -> openEditor(b)
-                                    // Évite un double envoi par appuis répétés.
-                                    statuses[b.id]?.state == SendState.SENDING -> Unit
-                                    !context.granted(Manifest.permission.SEND_SMS) -> requestPermissions()
-                                    else -> confirmSendId = b.id
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            fullWidthItem {
-                Spacer(Modifier.height(8.dp))
-                SectionHeader(
-                    icon = Icons.Rounded.Forum,
-                    title = "Réponses",
-                    count = replies.size,
-                    badge = newCount,
-                    action = if (replies.isNotEmpty()) ({
-                        IconButton(onClick = { confirmClearReplies = true }) {
-                            Icon(Icons.Rounded.DeleteSweep, "Effacer les réponses")
-                        }
-                    }) else null,
-                )
-            }
-
-            if (replies.isEmpty()) {
-                fullWidthItem {
-                    EmptyState(
-                        icon = Icons.Rounded.Inbox,
-                        title = "Aucune réponse",
-                        text = "Les SMS reçus des numéros enregistrés dans vos boutons s'afficheront ici.",
-                    )
-                }
-            } else {
-                items(replies, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { r ->
-                    ReplyCard(
-                        reply = r,
-                        button = buttonOfReply[r.id],
-                        isNew = r.timestamp > lastSeen,
-                        onDelete = { SmsRepository.deleteReply(r.id) },
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
-        }
-    }
+        snackbar = snackbar,
+    )
 
     // ---- Dialogues ----
 
@@ -370,10 +200,7 @@ fun HomeScreen() {
         ConfirmSendDialog(
             button = b,
             onDismiss = { confirmSendId = null },
-            onConfirm = {
-                confirmSendId = null
-                SmsSender.send(context, b)
-            },
+            onConfirm = { confirmSendId = null; send(b) },
         )
     }
 
@@ -408,6 +235,11 @@ fun HomeScreen() {
             defaultColorIndex = buttons.size % ButtonColors.size,
             onDismiss = { showEditor = false },
             onSave = { SmsRepository.upsertButton(it); showEditor = false },
+            onDuplicate = { original ->
+                SmsRepository.upsertButton(original.copy(id = SmsButton.newId(), name = "${original.name} (copie)"))
+                showEditor = false
+                toast("« ${original.name} » dupliqué")
+            },
             onDelete = { id ->
                 SmsRepository.deleteButton(id); showEditor = false
                 toast("Bouton supprimé")
@@ -415,7 +247,3 @@ fun HomeScreen() {
         )
     }
 }
-
-/** Élément occupant toute la largeur de la grille (titres, réponses…). */
-private fun LazyGridScope.fullWidthItem(content: @Composable LazyGridItemScope.() -> Unit) =
-    item(span = { GridItemSpan(maxLineSpan) }, content = content)

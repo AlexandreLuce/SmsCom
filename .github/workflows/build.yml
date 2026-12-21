@@ -29,7 +29,8 @@ jobs:
           fi
 
       - name: Tests unitaires
-        run: ./gradlew --no-daemon testReleaseUnitTest
+        # Tests de logique uniquement (les captures d'écran ont leur propre workflow).
+        run: ./gradlew --no-daemon testReleaseUnitTest --tests 'com.smscom.app.data.*'
 
       - name: Compilation
         env:
