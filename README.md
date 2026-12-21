@@ -125,10 +125,11 @@ cliquer sur ▶ **Run**.
 |---|---|
 | Chaque `push` | Tests + APK publié dans la release **« dernier-build »** |
 | Chaque `push` | Captures d'écran publiées dans la release **« captures-ecran »** |
-| Tag `vX.Y` | Release versionnée **SmsCom X.Y** avec `SmsCom-vX.Y.apk` et les notes du [CHANGELOG](CHANGELOG.md) |
+| `push` sur `main` avec une nouvelle version | Release **SmsCom X.Y** (tag `vX.Y`) avec `SmsCom-vX.Y.apk` et les notes du [CHANGELOG](CHANGELOG.md) |
 
-Publier une version : mettre à jour `versionCode` / `versionName` dans
-`app/build.gradle.kts` et le `CHANGELOG.md`, puis `git tag v1.8 && git push origin v1.8`.
+Publier une version : augmenter `versionCode` / `versionName` dans
+`app/build.gradle.kts`, ajouter la section correspondante au `CHANGELOG.md`,
+puis fusionner dans `main` : la release est créée automatiquement.
 
 ### Signature des APK
 
