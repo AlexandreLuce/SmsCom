@@ -87,7 +87,7 @@ fun ButtonCard(
             if (editMode) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = handleModifier.size(width = 32.dp, height = 56.dp),
+                    modifier = handleModifier.size(width = 24.dp, height = 56.dp),
                 ) {
                     Icon(
                         Icons.Rounded.DragIndicator, "Déplacer",
@@ -103,7 +103,7 @@ fun ButtonCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(if (editMode) 4.dp else 8.dp))
             SendIndicator(status, editMode, color)
         }
     }
@@ -130,12 +130,14 @@ private fun SendIndicator(status: SendStatus?, editMode: Boolean, color: Color) 
     }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(48.dp).clip(CircleShape).background(background),
+        // En mode édition, pastille plus discrète pour laisser de la place au nom.
+        modifier = Modifier.size(if (editMode) 36.dp else 48.dp).clip(CircleShape).background(background),
     ) {
         when {
-            editMode -> Icon(Icons.Rounded.Edit, "Modifier", tint = color, modifier = Modifier.size(22.dp))
+            editMode -> Icon(Icons.Rounded.Edit, "Modifier", tint = color, modifier = Modifier.size(18.dp))
             sending -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Color.White)
-            failed -> Icon(Icons.Rounded.ErrorOutline, "Échec de l'envoi", tint = Color.White)
+            // onError : contraste garanti en thème clair comme en thème sombre.
+            failed -> Icon(Icons.Rounded.ErrorOutline, "Échec de l'envoi", tint = MaterialTheme.colorScheme.onError)
             showSent -> Icon(Icons.Rounded.Check, "Envoyé", tint = Color.White)
             else -> Icon(
                 Icons.AutoMirrored.Rounded.Send, "Envoyer",

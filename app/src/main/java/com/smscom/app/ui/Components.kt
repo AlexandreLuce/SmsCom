@@ -75,7 +75,10 @@ fun SectionHeader(
         }
         if (badge > 0) {
             Spacer(Modifier.width(8.dp))
-            Badge { Text(if (badge == 1) "1 nouvelle" else "$badge nouvelles") }
+            Badge(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Text(if (badge == 1) "1 nouvelle" else "$badge nouvelles") }
         }
         Spacer(Modifier.weight(1f))
         action?.invoke()
