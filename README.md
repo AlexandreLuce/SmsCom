@@ -18,7 +18,11 @@ Application Android pour envoyer des SMS préenregistrés d'un simple appui.
   (téléphone, carte SD, Google Drive…). Au chargement, on choisit de
   **remplacer** les boutons actuels ou de les **compléter**. Pratique pour
   sauvegarder ses boutons, changer de téléphone ou les partager.
-- **Confirmation avant envoi** pour éviter les envois accidentels.
+- **Confirmation avant envoi** pour éviter les envois accidentels (désactivable :
+  menu ⋮ → « Confirmer avant l'envoi »).
+- En cas d'échec d'envoi, un message propose de **réessayer**.
+- Fiche d'un bouton : **aperçu en direct**, choix d'un contact, **Dupliquer**
+  et Supprimer (icônes en haut de la fiche).
 - **Zone « Réponses »** : les SMS reçus des numéros enregistrés s'affichent dans
   l'application.
 - **Notification** lorsqu'une réponse arrive alors que l'application est fermée
@@ -107,3 +111,11 @@ par-dessus la version précédente. Pour utiliser une clé privée, ajouter dans
 (changer de clé impose de désinstaller l'application une fois).
 
 Android 8.0 minimum.
+
+## Captures d'écran
+
+À chaque modification, GitHub génère des captures d'écran de l'interface
+(workflow « Captures d'écran », outil Paparazzi) et les publie dans la release
+**« captures-ecran »** du dépôt. Pour les produire soi-même :
+`./gradlew recordPaparazziDebug` (images dans `app/src/test/snapshots/images/`).
+
